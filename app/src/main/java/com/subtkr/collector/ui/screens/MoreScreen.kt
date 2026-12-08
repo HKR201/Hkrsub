@@ -1,5 +1,6 @@
 package com.subtkr.collector.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
@@ -41,12 +43,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -66,7 +66,9 @@ import androidx.compose.ui.unit.sp
 import com.subtkr.collector.data.local.AppSettings
 import com.subtkr.collector.data.local.LocalSyncQueueEntity
 import com.subtkr.collector.data.local.SyncStatus
+import com.subtkr.collector.data.local.ThemeMode
 import com.subtkr.collector.ui.theme.SubStyleDimens
+import com.subtkr.collector.ui.theme.SubStyleMotion
 import com.subtkr.collector.ui.theme.SubStyleTheme
 import com.subtkr.collector.ui.theme.burmeseTextStyle
 import com.subtkr.collector.ui.theme.microTapClickable
@@ -88,16 +90,14 @@ fun MoreScreen(
     queueItems: List<LocalSyncQueueEntity>,
     contextPresetCount: Int,
     tonePresetCount: Int,
-    statusBanner: String?,
     onBack: () -> Unit,
     onOpenPresetManager: () -> Unit,
-    onToggleDarkMode: (Boolean) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onTextScaleChange: (Float) -> Unit,
     onSaveSyncConfig: (String, String) -> Unit,
     onTriggerSync: () -> Unit,
     onDeleteQueueItem: (String) -> Unit,
-    onClearSyncedHistory: () -> Unit,
-    onClearBanner: () -> Unit
+    onClearSyncedHistory: () -> Unit
 ) {
     val colors = SubStyleTheme.colors
     val scrollState = rememberScrollState()
@@ -110,13 +110,6 @@ fun MoreScreen(
         } ?: 1
     }
     var sliderIndex by remember(initialScaleIndex) { mutableIntStateOf(initialScaleIndex) }
-
-    LaunchedEffect(statusBanner) {
-        if (statusBanner != null) {
-            kotlinx.coroutines.delay(2_400)
-            onClearBanner()
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -163,25 +156,6 @@ fun MoreScreen(
             }
         }
 
-        if (statusBanner != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SubStyleDimens.ScreenHorizontalPadding, vertical = 4.dp)
-                    .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
-                    .background(colors.accentPrimary.copy(alpha = 0.16f))
-                    .border(1.dp, colors.accentPrimary, RoundedCornerShape(SubStyleDimens.RadiusInput))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = statusBanner,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -192,51 +166,55 @@ fun MoreScreen(
         ) {
             Spacer(modifier = Modifier.height(2.dp))
 
-            // 1. Appearance Section (Fixed Switch Clipping via weight(1f))
+            // 1. Appearance Section: [ System | Light | Dark ] Segmented Pill
             SettingsSectionCard(title = "APPEARANCE") {
+                Text(
+                    text = "Theme Mode",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = when (settings.themeMode) {
+                        ThemeMode.SYSTEM -> "Follows your phone's system Dark/Light setting"
+                        ThemeMode.LIGHT -> "Always Light Mode (Deep Teal accent)"
+                        ThemeMode.DARK -> "Always Dark Mode (Deep Teal accent)"
+                    },
+                    fontSize = 12.sp,
+                    color = colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+                        .background(colors.bgPrimary)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusPill))
+                        .padding(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (settings.isDarkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = null,
-                            tint = colors.accentSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (settings.isDarkMode) "Dark Mode" else "Light Mode",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = "Deep Teal Material 3 palette",
-                                fontSize = 12.sp,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Switch(
-                        checked = settings.isDarkMode,
-                        onCheckedChange = onToggleDarkMode,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = colors.accentPrimary,
-                            uncheckedThumbColor = colors.textSecondary,
-                            uncheckedTrackColor = colors.bgElevated
-                        )
+                    ThemeModeSegment(
+                        label = "System",
+                        icon = Icons.Rounded.BrightnessAuto,
+                        selected = settings.themeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThemeModeSegment(
+                        label = "Light",
+                        icon = Icons.Rounded.LightMode,
+                        selected = settings.themeMode == ThemeMode.LIGHT,
+                        onClick = { onThemeModeChange(ThemeMode.LIGHT) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThemeModeSegment(
+                        label = "Dark",
+                        icon = Icons.Rounded.DarkMode,
+                        selected = settings.themeMode == ThemeMode.DARK,
+                        onClick = { onThemeModeChange(ThemeMode.DARK) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -427,7 +405,7 @@ fun MoreScreen(
                     color = colors.borderSubtle
                 )
 
-                // Compact, Private Sheet Connection Row (No exposed URL or API Key on screen)
+                // Compact, Private Sheet Connection Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -474,7 +452,6 @@ fun MoreScreen(
                     }
                 }
 
-                // Recent Local Queue Entries
                 if (queueItems.isNotEmpty()) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -523,6 +500,53 @@ fun MoreScreen(
                 onSaveSyncConfig(url, secret)
                 showConnectionDialog = false
             }
+        )
+    }
+}
+
+@Composable
+private fun ThemeModeSegment(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SubStyleTheme.colors
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.accentPrimary else Color.Transparent,
+        animationSpec = SubStyleMotion.stateTransitionSpec(),
+        label = "themeSegmentBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) Color.White else colors.textSecondary,
+        animationSpec = SubStyleMotion.stateTransitionSpec(),
+        label = "themeSegmentText"
+    )
+
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+            .background(bg)
+            .microTapClickable(showRipple = false, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1
         )
     }
 }
