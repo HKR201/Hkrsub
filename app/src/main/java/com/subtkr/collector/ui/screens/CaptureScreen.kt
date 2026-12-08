@@ -95,12 +95,27 @@ fun CaptureScreen(
     val density = LocalDensity.current
 
     var isCustomStyleFocused by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var wasImeVisible by remember { mutableStateOf(false) }
+
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    // Merge Original + MM into Unified Comparison Box whenever keyboard is active in SRT mode
+    // Auto-clear focus on keyboard dismiss (falling edge) so UI immediately restores default layout
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible) {
+            focusManager.clearFocus()
+            isCustomStyleFocused = false
+            isSearchFocused = false
+        }
+        wasImeVisible = isImeVisible
+    }
+
+    // Merge Original + MM into Unified Box while keyboard is active in SRT mode
     val isKeyboardUnified = !uiState.isManualMode && (isCustomStyleFocused || isImeVisible)
 
-    // Auto-clear status toast banner after 2.6 seconds
+    // Keep Search Strip visible whenever Search box is focused so Number Pad never gets killed
+    val showSearchStrip = !uiState.isManualMode && (!isKeyboardUnified || isSearchFocused)
+
     LaunchedEffect(uiState.statusBanner) {
         if (uiState.statusBanner != null) {
             delay(2_600)
@@ -108,7 +123,6 @@ fun CaptureScreen(
         }
     }
 
-    // Use */* MIME filter for maximum compatibility with Android & HyperOS .srt pickers
     val originalSrtPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -132,7 +146,6 @@ fun CaptureScreen(
                 focusManager.clearFocus()
             }
     ) {
-        // Zero-Scroll Edge-to-Edge Vertical Layout
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -148,6 +161,7 @@ fun CaptureScreen(
                 onModeChange = { manual ->
                     focusManager.clearFocus()
                     isCustomStyleFocused = false
+                    isSearchFocused = false
                     onModeChange(manual)
                 },
                 onSyncClick = onSyncClick,
@@ -157,9 +171,9 @@ fun CaptureScreen(
                 }
             )
 
-            // 2. Search & Nav Strip (SRT Mode only; hides cleanly when keyboard is active to protect Zero-Scroll)
+            // 2. Search & Nav Strip (Stays visible while searching with Number Pad)
             AnimatedVisibility(
-                visible = !uiState.isManualMode && !isKeyboardUnified,
+                visible = showSearchStrip,
                 enter = fadeIn(SubStyleMotion.stateTransitionSpec()) + expandVertically(SubStyleMotion.stateTransitionSpec()),
                 exit = fadeOut(SubStyleMotion.stateTransitionSpec()) + shrinkVertically(SubStyleMotion.stateTransitionSpec())
             ) {
@@ -170,6 +184,9 @@ fun CaptureScreen(
                         canGoPrev = uiState.canGoPrev,
                         canGoNext = uiState.canGoNext,
                         onSearchQueryChange = onSearchQueryChange,
+                        onSearchFocusChanged = { focused ->
+                            isSearchFocused = focused
+                        },
                         onExecuteSearch = onExecuteSearch,
                         onPrevClick = onPrevLine,
                         onNextClick = onNextLine
@@ -178,7 +195,7 @@ fun CaptureScreen(
                 }
             }
 
-            // 3. Locked Comparison Deck (Fixed-Proportion Flex Weight -> Zero-Scroll Guarantee)
+            // 3. Locked Comparison Deck
             LockedComparisonDeck(
                 isManualMode = uiState.isManualMode,
                 isKeyboardUnified = isKeyboardUnified,
@@ -249,6 +266,7 @@ fun CaptureScreen(
                         .microTapClickable(enabled = true) {
                             focusManager.clearFocus()
                             isCustomStyleFocused = false
+                            isSearchFocused = false
                             onSubmitClick()
                         },
                     verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +289,7 @@ fun CaptureScreen(
             }
         }
 
-        // Floating Status Pill (Non-intrusive overlay — never pushes Zero-Scroll layout)
+        // Floating Status Pill
         AnimatedVisibility(
             visible = uiState.statusBanner != null,
             enter = fadeIn(SubStyleMotion.microTapSpec()),
@@ -301,7 +319,6 @@ fun CaptureScreen(
         }
     }
 
-    // Pre-Submit Context Modal Bottom Sheet
     if (uiState.showPreSubmitSheet) {
         PreSubmitContextSheet(
             isManualMode = uiState.isManualMode,
