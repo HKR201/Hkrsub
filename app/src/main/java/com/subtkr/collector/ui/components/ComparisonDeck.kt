@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,14 +37,23 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +71,7 @@ fun SrtSearchAndNavStrip(
     canGoPrev: Boolean,
     canGoNext: Boolean,
     onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChanged: (Boolean) -> Unit,
     onExecuteSearch: () -> Unit,
     onPrevClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -67,6 +79,8 @@ fun SrtSearchAndNavStrip(
 ) {
     val colors = SubStyleTheme.colors
     val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
@@ -75,28 +89,38 @@ fun SrtSearchAndNavStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Timestamp / Line Search Input
+        // Number Pad Timestamp / Line Search Input
         Row(
             modifier = Modifier
                 .weight(1f)
                 .height(40.dp)
                 .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
                 .background(colors.bgSurface)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
+                .border(
+                    width = if (isFocused) 1.5.dp else 1.dp,
+                    color = if (isFocused) colors.accentPrimary else colors.borderSubtle,
+                    shape = RoundedCornerShape(SubStyleDimens.RadiusInput)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                }
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = "Search",
-                tint = colors.textSecondary,
+                tint = if (isFocused) colors.accentSecondary else colors.textSecondary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (searchQuery.isEmpty()) {
                     Text(
-                        text = "01:12:05 or #42",
+                        text = "12.05 or #42",
                         fontSize = 12.5.sp,
                         color = colors.textSecondary.copy(alpha = 0.7f),
                         maxLines = 1,
@@ -113,14 +137,23 @@ fun SrtSearchAndNavStrip(
                         applyDynamicScale = false
                     ),
                     cursorBrush = SolidColor(colors.accentPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Search
+                    ),
                     keyboardActions = KeyboardActions(
                         onSearch = {
                             onExecuteSearch()
                             focusManager.clearFocus()
                         }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester)
+                        .onFocusChanged { state ->
+                            isFocused = state.isFocused
+                            onSearchFocusChanged(state.isFocused)
+                        }
                 )
             }
             if (searchQuery.isNotEmpty()) {
@@ -132,13 +165,13 @@ fun SrtSearchAndNavStrip(
                             onExecuteSearch()
                             focusManager.clearFocus()
                         }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "Go",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = androidx.compose.ui.graphics.Color.White
+                        color = Color.White
                     )
                 }
             }
@@ -258,7 +291,6 @@ fun LockedComparisonDeck(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Top Fixed-Proportion Card: Original Sub
                     SubtitleLockedCard(
                         title = "ORIGINAL",
                         timestamp = originalLine?.startTimestamp,
@@ -270,7 +302,6 @@ fun LockedComparisonDeck(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Bottom Fixed-Proportion Card: MM Sub + Manual Nudge (-1 / +1)
                     SubtitleLockedCard(
                         title = "MM SUB",
                         timestamp = mmLine?.startTimestamp,
@@ -316,7 +347,6 @@ private fun SubtitleLockedCard(
             .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusCard))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // Card Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -346,7 +376,6 @@ private fun SubtitleLockedCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                // File swap button
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
@@ -382,7 +411,6 @@ private fun SubtitleLockedCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Locked-height scrollable content area
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -480,10 +508,6 @@ private fun NudgeChip(
     }
 }
 
-/**
- * Keyboard-Active Unified Comparison Box:
- * Merges Original + MM Sub into one compact split box so both remain readable above the keyboard.
- */
 @Composable
 private fun UnifiedComparisonBox(
     originalLine: SrtLine?,
@@ -504,7 +528,6 @@ private fun UnifiedComparisonBox(
             .border(1.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(SubStyleDimens.RadiusCard))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // Top Half: Original
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -526,7 +549,6 @@ private fun UnifiedComparisonBox(
             color = colors.borderSubtle
         )
 
-        // Bottom Half: MM Sub + Inline Mini Nudge
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -571,9 +593,6 @@ private fun UnifiedComparisonBox(
     }
 }
 
-/**
- * Manual Mode (Quick Dictionary): Replaces SRT deck with editable Original Word/Phrase box + Snap Paste.
- */
 @Composable
 private fun ManualOriginalInputCard(
     text: String,
