@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.subtkr.collector.data.local.SuggestionPresetEntity
@@ -59,7 +58,6 @@ import com.subtkr.collector.ui.theme.SubStyleMotion
 import com.subtkr.collector.ui.theme.SubStyleTheme
 import com.subtkr.collector.ui.theme.microTapClickable
 import com.subtkr.collector.viewmodel.CollectorUiState
-import kotlinx.coroutines.delay
 
 @Composable
 fun CaptureScreen(
@@ -87,8 +85,7 @@ fun CaptureScreen(
     onDismissPreSubmit: () -> Unit,
     onTogglePrevLine: (Boolean) -> Unit,
     onToggleNextLine: (Boolean) -> Unit,
-    onConfirmSubmit: () -> Unit,
-    onClearBanner: () -> Unit
+    onConfirmSubmit: () -> Unit
 ) {
     val colors = SubStyleTheme.colors
     val focusManager = LocalFocusManager.current
@@ -100,7 +97,7 @@ fun CaptureScreen(
 
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    // Auto-clear focus on keyboard dismiss (falling edge) so UI immediately restores default layout
+    // Auto-clear focus on keyboard dismiss so UI immediately restores default cards
     LaunchedEffect(isImeVisible) {
         if (wasImeVisible && !isImeVisible) {
             focusManager.clearFocus()
@@ -110,18 +107,8 @@ fun CaptureScreen(
         wasImeVisible = isImeVisible
     }
 
-    // Merge Original + MM into Unified Box while keyboard is active in SRT mode
     val isKeyboardUnified = !uiState.isManualMode && (isCustomStyleFocused || isImeVisible)
-
-    // Keep Search Strip visible whenever Search box is focused so Number Pad never gets killed
     val showSearchStrip = !uiState.isManualMode && (!isKeyboardUnified || isSearchFocused)
-
-    LaunchedEffect(uiState.statusBanner) {
-        if (uiState.statusBanner != null) {
-            delay(2_600)
-            onClearBanner()
-        }
-    }
 
     val originalSrtPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -171,7 +158,7 @@ fun CaptureScreen(
                 }
             )
 
-            // 2. Search & Nav Strip (Stays visible while searching with Number Pad)
+            // 2. Search & Nav Strip
             AnimatedVisibility(
                 visible = showSearchStrip,
                 enter = fadeIn(SubStyleMotion.stateTransitionSpec()) + expandVertically(SubStyleMotion.stateTransitionSpec()),
@@ -286,35 +273,6 @@ fun CaptureScreen(
                         color = if (buttonEnabled) Color.White else colors.textSecondary
                     )
                 }
-            }
-        }
-
-        // Floating Status Pill
-        AnimatedVisibility(
-            visible = uiState.statusBanner != null,
-            enter = fadeIn(SubStyleMotion.microTapSpec()),
-            exit = fadeOut(SubStyleMotion.microTapSpec()),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 56.dp, start = 20.dp, end = 20.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
-                    .background(colors.bgElevated)
-                    .border(1.dp, colors.accentPrimary.copy(alpha = 0.6f), RoundedCornerShape(SubStyleDimens.RadiusPill))
-                    .microTapClickable { onClearBanner() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = uiState.statusBanner.orEmpty(),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
