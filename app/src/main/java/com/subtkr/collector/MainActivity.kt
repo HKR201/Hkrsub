@@ -23,9 +23,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.subtkr.collector.ui.screens.CaptureScreen
 import com.subtkr.collector.ui.screens.MoreScreen
+import com.subtkr.collector.ui.screens.PresetManagerScreen
 import com.subtkr.collector.ui.theme.SubStyleAppTheme
 import com.subtkr.collector.ui.theme.SubStyleMotion
 import com.subtkr.collector.viewmodel.CollectorViewModel
+
+private enum class AppRoute(val depth: Int) {
+    CAPTURE(0),
+    MORE(1),
+    PRESET_MANAGER(2)
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -41,7 +48,6 @@ class MainActivity : ComponentActivity() {
             val viewModel: CollectorViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-            // Dynamically keep transparent Edge-to-Edge system bar icons legible in Dark/Light mode
             LaunchedEffect(settings.isDarkMode) {
                 val barStyle = if (settings.isDarkMode) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -74,80 +80,93 @@ private fun SubStyleCollectorRoot(viewModel: CollectorViewModel) {
     val contextPresets by viewModel.contextPresets.collectAsStateWithLifecycle()
     val tonePresets by viewModel.tonePresets.collectAsStateWithLifecycle()
 
-    var showMoreScreen by rememberSaveable { mutableStateOf(false) }
+    var currentRoute by rememberSaveable { mutableStateOf(AppRoute.CAPTURE) }
 
-    BackHandler(enabled = showMoreScreen) {
-        showMoreScreen = false
+    BackHandler(enabled = currentRoute != AppRoute.CAPTURE) {
+        currentRoute = when (currentRoute) {
+            AppRoute.PRESET_MANAGER -> AppRoute.MORE
+            AppRoute.MORE -> AppRoute.CAPTURE
+            AppRoute.CAPTURE -> AppRoute.CAPTURE
+        }
     }
 
     AnimatedContent(
-        targetState = showMoreScreen,
+        targetState = currentRoute,
         transitionSpec = {
-            if (targetState) {
-                // Capture -> More (280ms Expressive Overlay Slide)
+            if (targetState.depth > initialState.depth) {
                 (slideInHorizontally(SubStyleMotion.overlayMotionSpec()) { it / 4 } +
                     fadeIn(SubStyleMotion.overlayMotionSpec())) togetherWith
                     fadeOut(SubStyleMotion.overlayMotionSpec())
             } else {
-                // More -> Capture
                 fadeIn(SubStyleMotion.overlayMotionSpec()) togetherWith
                     (slideOutHorizontally(SubStyleMotion.overlayMotionSpec()) { it / 4 } +
                         fadeOut(SubStyleMotion.overlayMotionSpec()))
             }
         },
         label = "screenNavigationTransition"
-    ) { isMore ->
-        if (isMore) {
-            MoreScreen(
-                settings = settings,
-                isOnline = isOnline,
-                isSyncing = uiState.isSyncing,
-                pendingCount = pendingCount,
-                queueItems = queueItems,
-                contextPresets = contextPresets,
-                tonePresets = tonePresets,
-                statusBanner = uiState.statusBanner,
-                onBack = { showMoreScreen = false },
-                onToggleDarkMode = viewModel::setDarkMode,
-                onTextScaleChange = viewModel::setTextScale,
-                onAddPreset = viewModel::addPreset,
-                onUpdatePreset = viewModel::updatePreset,
-                onDeletePreset = viewModel::deletePreset,
-                onSaveSyncConfig = viewModel::saveSyncConfig,
-                onTriggerSync = { viewModel.triggerManualSync(silent = false) },
-                onDeleteQueueItem = viewModel::deleteQueueItem,
-                onClearSyncedHistory = viewModel::clearSyncedHistory,
-                onClearBanner = viewModel::clearStatusBanner
-            )
-        } else {
-            CaptureScreen(
-                uiState = uiState,
-                isOnline = isOnline,
-                pendingCount = pendingCount,
-                contextPresets = contextPresets,
-                tonePresets = tonePresets,
-                onModeChange = viewModel::setManualMode,
-                onSyncClick = { viewModel.triggerManualSync(silent = false) },
-                onMoreClick = { showMoreScreen = true },
-                onSearchQueryChange = viewModel::onSearchQueryChange,
-                onExecuteSearch = viewModel::executeSearch,
-                onPrevLine = viewModel::navigatePrevLine,
-                onNextLine = viewModel::navigateNextLine,
-                onPickOriginalSrt = viewModel::loadOriginalSrt,
-                onPickMmSrt = viewModel::loadMmSrt,
-                onNudgeMm = viewModel::nudgeMm,
-                onResetNudge = viewModel::resetMmNudge,
-                onManualOriginalChange = viewModel::onManualOriginalChange,
-                onCustomStyleChange = viewModel::onCustomStyleChange,
-                onContextChange = viewModel::onContextChange,
-                onToneChange = viewModel::onToneChange,
-                onSubmitClick = viewModel::openPreSubmitSheet,
-                onDismissPreSubmit = viewModel::dismissPreSubmitSheet,
-                onTogglePrevLine = viewModel::toggleIncludePrevLine,
-                onToggleNextLine = viewModel::toggleIncludeNextLine,
-                onConfirmSubmit = viewModel::confirmSubmit,
-                onClearBanner = viewModel::clearStatusBanner
-            )
+    ) { route ->
+        when (route) {
+            AppRoute.CAPTURE -> {
+                CaptureScreen(
+                    uiState = uiState,
+                    isOnline = isOnline,
+                    pendingCount = pendingCount,
+                    contextPresets = contextPresets,
+                    tonePresets = tonePresets,
+                    onModeChange = viewModel::setManualMode,
+                    onSyncClick = { viewModel.triggerManualSync(silent = false) },
+                    onMoreClick = { currentRoute = AppRoute.MORE },
+                    onSearchQueryChange = viewModel::onSearchQueryChange,
+                    onExecuteSearch = viewModel::executeSearch,
+                    onPrevLine = viewModel::navigatePrevLine,
+                    onNextLine = viewModel::navigateNextLine,
+                    onPickOriginalSrt = viewModel::loadOriginalSrt,
+                    onPickMmSrt = viewModel::loadMmSrt,
+                    onNudgeMm = viewModel::nudgeMm,
+                    onResetNudge = viewModel::resetMmNudge,
+                    onManualOriginalChange = viewModel::onManualOriginalChange,
+                    onCustomStyleChange = viewModel::onCustomStyleChange,
+                    onContextChange = viewModel::onContextChange,
+                    onToneChange = viewModel::onToneChange,
+                    onSubmitClick = viewModel::openPreSubmitSheet,
+                    onDismissPreSubmit = viewModel::dismissPreSubmitSheet,
+                    onTogglePrevLine = viewModel::toggleIncludePrevLine,
+                    onToggleNextLine = viewModel::toggleIncludeNextLine,
+                    onConfirmSubmit = viewModel::confirmSubmit,
+                    onClearBanner = viewModel::clearStatusBanner
+                )
+            }
+            AppRoute.MORE -> {
+                MoreScreen(
+                    settings = settings,
+                    isOnline = isOnline,
+                    isSyncing = uiState.isSyncing,
+                    pendingCount = pendingCount,
+                    queueItems = queueItems,
+                    contextPresetCount = contextPresets.size,
+                    tonePresetCount = tonePresets.size,
+                    statusBanner = uiState.statusBanner,
+                    onBack = { currentRoute = AppRoute.CAPTURE },
+                    onOpenPresetManager = { currentRoute = AppRoute.PRESET_MANAGER },
+                    onToggleDarkMode = viewModel::setDarkMode,
+                    onTextScaleChange = viewModel::setTextScale,
+                    onSaveSyncConfig = viewModel::saveSyncConfig,
+                    onTriggerSync = { viewModel.triggerManualSync(silent = false) },
+                    onDeleteQueueItem = viewModel::deleteQueueItem,
+                    onClearSyncedHistory = viewModel::clearSyncedHistory,
+                    onClearBanner = viewModel::clearStatusBanner
+                )
+            }
+            AppRoute.PRESET_MANAGER -> {
+                PresetManagerScreen(
+                    contextPresets = contextPresets,
+                    tonePresets = tonePresets,
+                    onBack = { currentRoute = AppRoute.MORE },
+                    onAddPreset = viewModel::addPreset,
+                    onUpdatePreset = viewModel::updatePreset,
+                    onDeletePreset = viewModel::deletePreset
+                )
+            }
         }
     }
 }
