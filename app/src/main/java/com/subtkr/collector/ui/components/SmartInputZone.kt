@@ -1,11 +1,16 @@
 package com.subtkr.collector.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +22,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.PopupProperties
 import com.subtkr.collector.data.local.SuggestionPresetEntity
 import com.subtkr.collector.ui.theme.SubStyleDimens
 import com.subtkr.collector.ui.theme.SubStyleMotion
@@ -52,7 +57,7 @@ import com.subtkr.collector.ui.theme.SubStyleTheme
 import com.subtkr.collector.ui.theme.burmeseTextStyle
 import com.subtkr.collector.ui.theme.microTapClickable
 
-private enum class ExpandTarget { NONE, CONTEXT, TONE }
+private enum class ActiveMetaField { NONE, CONTEXT, TONE }
 
 @Composable
 fun SmartInputZone(
@@ -71,19 +76,47 @@ fun SmartInputZone(
     val colors = SubStyleTheme.colors
     val clipboardManager = LocalClipboardManager.current
 
+    val customStyleFocusRequester = remember { FocusRequester() }
     val contextFocusRequester = remember { FocusRequester() }
     val toneFocusRequester = remember { FocusRequester() }
-    var pendingFocusTarget by remember { mutableStateOf(ExpandTarget.NONE) }
 
-    // When pills expand back to full 50/50 boxes because user tapped one, auto-focus that input.
+    var pendingFocusTarget by remember { mutableStateOf(ActiveMetaField.NONE) }
+    var activeMetaField by remember { mutableStateOf(ActiveMetaField.NONE) }
+
+    // Reset active meta field when custom style gains focus
+    LaunchedEffect(isCustomStyleFocused) {
+        if (isCustomStyleFocused) {
+            activeMetaField = ActiveMetaField.NONE
+        }
+    }
+
+    // Auto-focus Context or Tone box when expanded from collapsed pill
     LaunchedEffect(isCustomStyleFocused, pendingFocusTarget) {
-        if (!isCustomStyleFocused && pendingFocusTarget != ExpandTarget.NONE) {
+        if (!isCustomStyleFocused && pendingFocusTarget != ActiveMetaField.NONE) {
             when (pendingFocusTarget) {
-                ExpandTarget.CONTEXT -> runCatching { contextFocusRequester.requestFocus() }
-                ExpandTarget.TONE -> runCatching { toneFocusRequester.requestFocus() }
-                ExpandTarget.NONE -> Unit
+                ActiveMetaField.CONTEXT -> runCatching { contextFocusRequester.requestFocus() }
+                ActiveMetaField.TONE -> runCatching { toneFocusRequester.requestFocus() }
+                ActiveMetaField.NONE -> Unit
             }
-            pendingFocusTarget = ExpandTarget.NONE
+            pendingFocusTarget = ActiveMetaField.NONE
+        }
+    }
+
+    // Space-insensitive, Burmese-safe real-time suggestion matching
+    val activeSuggestions = remember(
+        activeMetaField,
+        contextText,
+        toneText,
+        contextPresets,
+        tonePresets,
+        isCustomStyleFocused
+    ) {
+        if (isCustomStyleFocused || activeMetaField == ActiveMetaField.NONE) {
+            emptyList()
+        } else {
+            val query = if (activeMetaField == ActiveMetaField.CONTEXT) contextText else toneText
+            val source = if (activeMetaField == ActiveMetaField.CONTEXT) contextPresets else tonePresets
+            matchSmartPresets(source, query)
         }
     }
 
@@ -91,7 +124,7 @@ fun SmartInputZone(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = SubStyleDimens.ScreenHorizontalPadding),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Custom Style Input Box (Required) with One-Tap Snap Paste / Clear
         Column(
@@ -104,6 +137,12 @@ fun SmartInputZone(
                     color = if (isCustomStyleFocused) colors.accentPrimary else colors.borderSubtle,
                     shape = RoundedCornerShape(SubStyleDimens.RadiusInput)
                 )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    runCatching { customStyleFocusRequester.requestFocus() }
+                }
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Row(
@@ -157,6 +196,7 @@ fun SmartInputZone(
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(customStyleFocusRequester)
                             .onFocusChanged { state ->
                                 onCustomStyleFocusChanged(state.isFocused)
                             }
@@ -176,7 +216,63 @@ fun SmartInputZone(
             }
         }
 
-        // 2. Context & Tone/Rule Focus-Collapse Zone (240ms Expressive Transition)
+        // 2. Inline Keyboard-Safe Smart Suggestion Chip Bar (appears smoothly right above 50/50 boxes)
+        AnimatedVisibility(
+            visible = activeSuggestions.isNotEmpty(),
+            enter = fadeIn(SubStyleMotion.microTapSpec()) + expandVertically(SubStyleMotion.microTapSpec()),
+            exit = fadeOut(SubStyleMotion.microTapSpec()) + shrinkVertically(SubStyleMotion.microTapSpec())
+        ) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(
+                    items = activeSuggestions,
+                    key = { it.presetId }
+                ) { preset ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+                            .background(colors.accentPrimary.copy(alpha = 0.14f))
+                            .border(
+                                width = 1.dp,
+                                color = colors.accentPrimary.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(SubStyleDimens.RadiusPill)
+                            )
+                            .microTapClickable {
+                                when (activeMetaField) {
+                                    ActiveMetaField.CONTEXT -> onContextChange(preset.textValue)
+                                    ActiveMetaField.TONE -> onToneChange(preset.textValue)
+                                    ActiveMetaField.NONE -> Unit
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = colors.accentSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = preset.textValue,
+                            style = burmeseTextStyle(
+                                baseSizeSp = 12.5f,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium,
+                                applyDynamicScale = false
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Context & Tone/Rule Focus-Collapse Zone (240ms Expressive Transition)
         AnimatedContent(
             targetState = isCustomStyleFocused,
             transitionSpec = {
@@ -194,7 +290,7 @@ fun SmartInputZone(
                         placeholder = "+ Context",
                         currentValue = contextText,
                         onClick = {
-                            pendingFocusTarget = ExpandTarget.CONTEXT
+                            pendingFocusTarget = ActiveMetaField.CONTEXT
                             onCustomStyleFocusChanged(false)
                         },
                         modifier = Modifier.weight(1f)
@@ -203,7 +299,7 @@ fun SmartInputZone(
                         placeholder = "+ Tone / Rule",
                         currentValue = toneText,
                         onClick = {
-                            pendingFocusTarget = ExpandTarget.TONE
+                            pendingFocusTarget = ActiveMetaField.TONE
                             onCustomStyleFocusChanged(false)
                         },
                         modifier = Modifier.weight(1f)
@@ -218,8 +314,15 @@ fun SmartInputZone(
                         label = "CONTEXT",
                         placeholder = "e.g. Argument",
                         value = contextText,
-                        presets = contextPresets,
+                        isFocused = activeMetaField == ActiveMetaField.CONTEXT,
                         focusRequester = contextFocusRequester,
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                activeMetaField = ActiveMetaField.CONTEXT
+                            } else if (activeMetaField == ActiveMetaField.CONTEXT) {
+                                activeMetaField = ActiveMetaField.NONE
+                            }
+                        },
                         onValueChange = onContextChange,
                         modifier = Modifier.weight(1f)
                     )
@@ -227,8 +330,15 @@ fun SmartInputZone(
                         label = "TONE / RULE",
                         placeholder = "e.g. Casual slang",
                         value = toneText,
-                        presets = tonePresets,
+                        isFocused = activeMetaField == ActiveMetaField.TONE,
                         focusRequester = toneFocusRequester,
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                activeMetaField = ActiveMetaField.TONE
+                            } else if (activeMetaField == ActiveMetaField.TONE) {
+                                activeMetaField = ActiveMetaField.NONE
+                            }
+                        },
                         onValueChange = onToneChange,
                         modifier = Modifier.weight(1f)
                     )
@@ -236,6 +346,42 @@ fun SmartInputZone(
             }
         }
     }
+}
+
+/**
+ * Matches partial Burmese & English prefixes/substrings even if spaces differ
+ * (e.g. typing "ရင်း" or "ရင်းနှီး/လိင်" matches "ရင်းနှီး/ လိင်ကွဲ" and "ရင်းနှီး/ လိင်တူ").
+ */
+private fun matchSmartPresets(
+    presets: List<SuggestionPresetEntity>,
+    rawQuery: String
+): List<SuggestionPresetEntity> {
+    if (presets.isEmpty()) return emptyList()
+
+    val trimmed = rawQuery.trim()
+    if (trimmed.isEmpty()) {
+        return presets.take(8)
+    }
+
+    val compactQuery = trimmed.replace(" ", "").lowercase()
+    val exactLower = trimmed.lowercase()
+
+    return presets
+        .asSequence()
+        .filter { preset ->
+            val candidateLower = preset.textValue.trim().lowercase()
+            if (candidateLower == exactLower) return@filter false
+
+            val compactCandidate = candidateLower.replace(" ", "")
+            candidateLower.contains(exactLower) || compactCandidate.contains(compactQuery)
+        }
+        .sortedWith(
+            compareByDescending<SuggestionPresetEntity> { preset ->
+                preset.textValue.trim().replace(" ", "").lowercase().startsWith(compactQuery)
+            }.thenByDescending { it.usageFrequency }
+        )
+        .take(8)
+        .toList()
 }
 
 @Composable
@@ -286,125 +432,85 @@ private fun SmartSuggestionBox(
     label: String,
     placeholder: String,
     value: String,
-    presets: List<SuggestionPresetEntity>,
+    isFocused: Boolean,
     focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SubStyleTheme.colors
     val clipboardManager = LocalClipboardManager.current
-    var isFocused by remember { mutableStateOf(false) }
 
-    val filteredSuggestions = remember(value, presets) {
-        val query = value.trim()
-        val matches = if (query.isEmpty()) {
-            presets
-        } else {
-            presets.filter { it.textValue.contains(query, ignoreCase = true) }
-        }
-        matches
-            .filterNot { it.textValue.equals(query, ignoreCase = true) }
-            .take(5)
-    }
-
-    val showDropdown = isFocused && filteredSuggestions.isNotEmpty()
-
-    Box(modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
-                .background(colors.bgSurface)
-                .border(
-                    width = if (isFocused) 1.5.dp else 1.dp,
-                    color = if (isFocused) colors.accentPrimary else colors.borderSubtle,
-                    shape = RoundedCornerShape(SubStyleDimens.RadiusInput)
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textSecondary,
-                letterSpacing = 0.4.sp
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
+            .background(colors.bgSurface)
+            .border(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = if (isFocused) colors.accentPrimary else colors.borderSubtle,
+                shape = RoundedCornerShape(SubStyleDimens.RadiusInput)
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = burmeseTextStyle(
-                                baseSizeSp = 12.5f,
-                                color = colors.textSecondary.copy(alpha = 0.6f),
-                                applyDynamicScale = false
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
-                        textStyle = burmeseTextStyle(
-                            baseSizeSp = 13f,
-                            color = colors.textPrimary,
+                runCatching { focusRequester.requestFocus() }
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isFocused) colors.accentSecondary else colors.textSecondary,
+            letterSpacing = 0.4.sp
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = burmeseTextStyle(
+                            baseSizeSp = 12.5f,
+                            color = colors.textSecondary.copy(alpha = 0.6f),
                             applyDynamicScale = false
                         ),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .onFocusChanged { isFocused = it.isFocused }
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                SnapPasteOrClearButton(
-                    hasText = value.isNotEmpty(),
-                    onPaste = {
-                        val clip = clipboardManager.getText()?.text.orEmpty().trim()
-                        if (clip.isNotEmpty()) onValueChange(clip)
-                    },
-                    onClear = { onValueChange("") },
-                    modifier = Modifier.size(26.dp)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = burmeseTextStyle(
+                        baseSizeSp = 13f,
+                        color = colors.textPrimary,
+                        applyDynamicScale = false
+                    ),
+                    cursorBrush = SolidColor(colors.accentPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
                 )
             }
-        }
 
-        DropdownMenu(
-            expanded = showDropdown,
-            onDismissRequest = { isFocused = false },
-            properties = PopupProperties(focusable = false),
-            modifier = Modifier
-                .background(colors.bgElevated)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-        ) {
-            filteredSuggestions.forEach { preset ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = preset.textValue,
-                            style = burmeseTextStyle(
-                                baseSizeSp = 13f,
-                                color = colors.textPrimary,
-                                applyDynamicScale = false
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    onClick = {
-                        onValueChange(preset.textValue)
-                    }
-                )
-            }
+            Spacer(modifier = Modifier.width(4.dp))
+
+            SnapPasteOrClearButton(
+                hasText = value.isNotEmpty(),
+                onPaste = {
+                    val clip = clipboardManager.getText()?.text.orEmpty().trim()
+                    if (clip.isNotEmpty()) onValueChange(clip)
+                },
+                onClear = { onValueChange("") },
+                modifier = Modifier.size(26.dp)
+            )
         }
     }
 }
