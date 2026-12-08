@@ -11,6 +11,7 @@ object SrtParser {
     private val TIME_LINE_REGEX = Regex(
         """(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"""
     )
+    private val TIMESTAMP_SEPARATOR_REGEX = Regex("""[:.\-\s]+""")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val ASS_TAG_REGEX = Regex("""\{\\[^}]+\}""")
 
@@ -123,10 +124,6 @@ object SrtParser {
         return result
     }
 
-    /**
-     * Aligns MM subtitle line to the closest Original subtitle timestamp,
-     * then applies the user's independent Manual Nudge offset (-1 / +1).
-     */
     fun findAlignedMmIndex(
         mmLines: List<SrtLine>,
         targetStartMs: Long,
@@ -162,17 +159,21 @@ object SrtParser {
     }
 
     /**
-     * Supports:
-     * - Timestamp "01:12:05" or "12:05"
-     * - Line number "42" or "#42"
+     * Number Pad friendly search:
+     * - Timestamp using `:`, `.`, `-`, or space (e.g. "12.05", "1.12.05", "01:12:05", "12 05")
+     * - Plain digits for Line Number (e.g. "42" or "#42")
      */
     fun resolveSearchQuery(lines: List<SrtLine>, rawQuery: String): Int? {
         if (lines.isEmpty()) return null
         val query = rawQuery.trim().removePrefix("#")
         if (query.isEmpty()) return null
 
-        if (query.contains(":")) {
-            val parts = query.split(":").mapNotNull { it.trim().toLongOrNull() }
+        if (TIMESTAMP_SEPARATOR_REGEX.containsMatchIn(query)) {
+            val parts = query
+                .split(TIMESTAMP_SEPARATOR_REGEX)
+                .filter { it.isNotBlank() }
+                .mapNotNull { it.toLongOrNull() }
+
             val targetMs = when (parts.size) {
                 2 -> ((parts[0] * 60L) + parts[1]) * 1000L
                 3 -> ((parts[0] * 3600L) + (parts[1] * 60L) + parts[2]) * 1000L
