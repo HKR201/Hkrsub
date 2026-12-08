@@ -13,12 +13,15 @@ import com.subtkr.collector.data.local.SourceType
 import com.subtkr.collector.data.local.SrtSessionStateEntity
 import com.subtkr.collector.data.local.SuggestionPresetEntity
 import com.subtkr.collector.data.local.SyncStatus
+import com.subtkr.collector.data.local.ThemeMode
 import com.subtkr.collector.data.sync.CapturePayload
 import com.subtkr.collector.data.sync.NetworkMonitor
 import com.subtkr.collector.data.sync.SheetsSyncEngine
 import com.subtkr.collector.data.sync.SyncPushResult
 import com.subtkr.collector.domain.srt.SrtLine
 import com.subtkr.collector.domain.srt.SrtParser
+import com.subtkr.collector.ui.components.ToastMessage
+import com.subtkr.collector.ui.components.ToastType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,7 +53,7 @@ data class CollectorUiState(
     val includePrevLine: Boolean = false,
     val includeNextLine: Boolean = false,
     val isSyncing: Boolean = false,
-    val statusBanner: String? = null
+    val toastMessage: ToastMessage? = null
 ) {
     val currentOriginalLine: SrtLine?
         get() = originalLines.getOrNull(currentOriginalIndex)
@@ -218,7 +221,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
             result.onSuccess { (path, displayName, lines) ->
                 if (lines.isEmpty()) {
-                    emitBanner("No valid subtitle lines found in Original SRT.")
+                    showToast("No valid subtitle lines found in Original SRT.", ToastType.WARNING)
                     return@onSuccess
                 }
                 _uiState.update {
@@ -228,12 +231,15 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                         originalLines = lines,
                         currentOriginalIndex = 0,
                         mmNudgeOffset = 0,
-                        statusBanner = "Loaded Original: $displayName (${lines.size} lines)"
+                        toastMessage = ToastMessage(
+                            text = "Loaded Original (${lines.size} lines): $displayName",
+                            type = ToastType.SUCCESS
+                        )
                     )
                 }
                 persistCurrentSession()
             }.onFailure { ex ->
-                emitBanner("Failed to load Original SRT: ${ex.message ?: "Unknown error"}")
+                showToast("Failed to load Original SRT: ${ex.message ?: "Unknown error"}", ToastType.ERROR)
             }
         }
     }
@@ -254,7 +260,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
             result.onSuccess { (path, displayName, lines) ->
                 if (lines.isEmpty()) {
-                    emitBanner("No valid subtitle lines found in MM SRT.")
+                    showToast("No valid subtitle lines found in MM SRT.", ToastType.WARNING)
                     return@onSuccess
                 }
                 _uiState.update {
@@ -263,12 +269,15 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                         mmFileName = displayName,
                         mmLines = lines,
                         mmNudgeOffset = 0,
-                        statusBanner = "Loaded MM Sub: $displayName (${lines.size} lines)"
+                        toastMessage = ToastMessage(
+                            text = "Loaded MM Sub (${lines.size} lines): $displayName",
+                            type = ToastType.SUCCESS
+                        )
                     )
                 }
                 persistCurrentSession()
             }.onFailure { ex ->
-                emitBanner("Failed to load MM SRT: ${ex.message ?: "Unknown error"}")
+                showToast("Failed to load MM SRT: ${ex.message ?: "Unknown error"}", ToastType.ERROR)
             }
         }
     }
@@ -280,12 +289,12 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
     fun executeSearch() {
         val state = _uiState.value
         if (state.originalLines.isEmpty()) {
-            emitBanner("Load original.srt first to search.")
+            showToast("Load original.srt first to search.", ToastType.WARNING)
             return
         }
         val targetIndex = SrtParser.resolveSearchQuery(state.originalLines, state.searchQuery)
         if (targetIndex == null) {
-            emitBanner("Use timestamp (01:12:05 / 12:05) or line number (#42).")
+            showToast("Use time (12.05 / 1.12.05) or line no (42).", ToastType.WARNING)
             return
         }
         _uiState.update {
@@ -343,13 +352,14 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         val state = _uiState.value
         when {
             state.effectiveOriginalText.isEmpty() -> {
-                emitBanner(
-                    if (state.isManualMode) "Original Word/Phrase is required."
-                    else "Load original.srt first to capture."
+                showToast(
+                    text = if (state.isManualMode) "Original Word/Phrase is required."
+                    else "Load original.srt first to capture.",
+                    type = ToastType.WARNING
                 )
             }
             state.customStyleText.trim().isEmpty() -> {
-                emitBanner("Custom Style (Burmese) is required.")
+                showToast("Custom Style (Burmese) is required.", ToastType.WARNING)
             }
             else -> {
                 _uiState.update {
@@ -382,7 +392,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
         if (original.isEmpty() || customStyle.isEmpty()) {
             dismissPreSubmitSheet()
-            emitBanner("Original text and Custom Style are required.")
+            showToast("Original text and Custom Style are required.", ToastType.WARNING)
             return
         }
 
@@ -414,7 +424,6 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         )
         val payloadJson = payload.toSheetJsonString()
 
-        // Clear form immediately for zero-friction next capture
         _uiState.update {
             it.copy(
                 showPreSubmitSheet = false,
@@ -452,11 +461,11 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
             if (!onlineNow || cfg.appsScriptUrl.isBlank()) {
                 val msg = if (cfg.appsScriptUrl.isBlank()) {
-                    "Saved offline (Sheet URL not set yet)."
+                    "Saved to Offline Queue (Sheet URL not set)."
                 } else {
                     "Saved to Offline Queue."
                 }
-                emitBanner(msg)
+                showToast(msg, ToastType.SUCCESS)
                 return@launch
             }
 
@@ -480,15 +489,21 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
+            val feedback = when (pushResult) {
+                is SyncPushResult.Success ->
+                    ToastMessage(text = "Synced to Google Sheets.", type = ToastType.SUCCESS)
+                is SyncPushResult.Failure ->
+                    ToastMessage(text = "Saved locally (Sync failed: ${pushResult.reason})", type = ToastType.ERROR)
+                is SyncPushResult.Offline ->
+                    ToastMessage(text = "Saved to Offline Queue.", type = ToastType.INFO)
+                is SyncPushResult.NotConfigured ->
+                    ToastMessage(text = "Saved locally (Configure Sheet URL in More).", type = ToastType.INFO)
+            }
+
             _uiState.update {
                 it.copy(
                     isSyncing = false,
-                    statusBanner = when (pushResult) {
-                        is SyncPushResult.Success -> "Synced to Google Sheets."
-                        is SyncPushResult.Failure -> "Saved locally (Sync failed: ${pushResult.reason})"
-                        is SyncPushResult.Offline -> "Saved to Offline Queue."
-                        is SyncPushResult.NotConfigured -> "Saved locally (Configure Sheet URL in More)."
-                    }
+                    toastMessage = feedback
                 )
             }
         }
@@ -503,15 +518,15 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
             val currentPending = pendingCount.value
 
             if (!onlineNow) {
-                if (!silent) emitBanner("Offline — entries safely stored in local queue.")
+                if (!silent) showToast("Offline — entries safely stored in local queue.", ToastType.INFO)
                 return@launch
             }
             if (cfg.appsScriptUrl.isBlank()) {
-                if (!silent) emitBanner("Offline mode ready. Add Apps Script URL in More to sync.")
+                if (!silent) showToast("Offline mode ready. Add Sheet URL in More to sync.", ToastType.INFO)
                 return@launch
             }
             if (currentPending == 0) {
-                if (!silent) emitBanner("All entries are already synced.")
+                if (!silent) showToast("All entries are already synced.", ToastType.SUCCESS)
                 return@launch
             }
 
@@ -525,22 +540,26 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
             _uiState.update { it.copy(isSyncing = false) }
             if (!silent || summary.syncedCount > 0) {
-                val message = when {
+                when {
                     summary.failedCount == 0 && summary.syncedCount > 0 ->
-                        "Synced ${summary.syncedCount} entr${if (summary.syncedCount == 1) "y" else "ies"}."
+                        showToast(
+                            "Synced ${summary.syncedCount} entr${if (summary.syncedCount == 1) "y" else "ies"}.",
+                            ToastType.SUCCESS
+                        )
                     summary.failedCount > 0 ->
-                        "Synced ${summary.syncedCount}, Failed ${summary.failedCount}."
-                    else -> null
+                        showToast(
+                            "Synced ${summary.syncedCount}, Failed ${summary.failedCount}.",
+                            ToastType.ERROR
+                        )
                 }
-                if (message != null) emitBanner(message)
             }
         }
     }
 
-    // --- More Screen Actions: Appearance, Typography, Presets CRUD & Queue ---
+    // --- More Screen & Preset Manager Actions ---
 
-    fun setDarkMode(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setDarkMode(enabled) }
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
     fun setTextScale(scale: Float) {
@@ -550,7 +569,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveSyncConfig(url: String, secret: String) {
         viewModelScope.launch {
             settingsStore.setSyncConfig(url, secret)
-            emitBanner("Sync settings saved.")
+            showToast("Google Sheet connection saved.", ToastType.SUCCESS)
         }
     }
 
@@ -560,6 +579,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             presetDao.recordUsageOrCreate(fieldType, cleaned)
         }
+        showToast("Preset added.", ToastType.SUCCESS)
     }
 
     fun updatePreset(preset: SuggestionPresetEntity, newText: String) {
@@ -568,33 +588,38 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             presetDao.update(preset.copy(textValue = cleaned))
         }
+        showToast("Preset updated.", ToastType.SUCCESS)
     }
 
     fun deletePreset(presetId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             presetDao.deleteById(presetId)
         }
+        showToast("Preset deleted.", ToastType.INFO)
     }
 
     fun deleteQueueItem(entryId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             syncQueueDao.deleteById(entryId)
         }
+        showToast("Queue entry removed.", ToastType.INFO)
     }
 
     fun clearSyncedHistory() {
         viewModelScope.launch(Dispatchers.IO) {
             syncQueueDao.clearSyncedHistory()
-            emitBanner("Cleared synced history.")
+        }
+        showToast("Cleared synced history.", ToastType.SUCCESS)
+    }
+
+    fun showToast(text: String, type: ToastType = ToastType.INFO) {
+        _uiState.update {
+            it.copy(toastMessage = ToastMessage(text = text, type = type))
         }
     }
 
-    fun clearStatusBanner() {
-        _uiState.update { it.copy(statusBanner = null) }
-    }
-
-    private fun emitBanner(message: String) {
-        _uiState.update { it.copy(statusBanner = message) }
+    fun clearToast() {
+        _uiState.update { it.copy(toastMessage = null) }
     }
 
     private fun persistCurrentSession() {
