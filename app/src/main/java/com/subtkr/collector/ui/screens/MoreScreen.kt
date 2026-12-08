@@ -22,17 +22,20 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,13 +58,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.subtkr.collector.data.local.AppSettings
 import com.subtkr.collector.data.local.LocalSyncQueueEntity
-import com.subtkr.collector.data.local.PresetFieldType
-import com.subtkr.collector.data.local.SuggestionPresetEntity
 import com.subtkr.collector.data.local.SyncStatus
 import com.subtkr.collector.ui.theme.SubStyleDimens
 import com.subtkr.collector.ui.theme.SubStyleTheme
@@ -83,15 +86,13 @@ fun MoreScreen(
     isSyncing: Boolean,
     pendingCount: Int,
     queueItems: List<LocalSyncQueueEntity>,
-    contextPresets: List<SuggestionPresetEntity>,
-    tonePresets: List<SuggestionPresetEntity>,
+    contextPresetCount: Int,
+    tonePresetCount: Int,
     statusBanner: String?,
     onBack: () -> Unit,
+    onOpenPresetManager: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onTextScaleChange: (Float) -> Unit,
-    onAddPreset: (String, String) -> Unit,
-    onUpdatePreset: (SuggestionPresetEntity, String) -> Unit,
-    onDeletePreset: (Long) -> Unit,
     onSaveSyncConfig: (String, String) -> Unit,
     onTriggerSync: () -> Unit,
     onDeleteQueueItem: (String) -> Unit,
@@ -101,13 +102,7 @@ fun MoreScreen(
     val colors = SubStyleTheme.colors
     val scrollState = rememberScrollState()
 
-    var selectedPresetTab by remember { mutableStateOf(PresetFieldType.CONTEXT) }
-    var newPresetInput by remember { mutableStateOf("") }
-    var editingPreset by remember { mutableStateOf<SuggestionPresetEntity?>(null) }
-    var editPresetDraft by remember { mutableStateOf("") }
-
-    var urlInput by remember(settings.appsScriptUrl) { mutableStateOf(settings.appsScriptUrl) }
-    var secretInput by remember(settings.apiSecret) { mutableStateOf(settings.apiSecret) }
+    var showConnectionDialog by remember { mutableStateOf(false) }
 
     val initialScaleIndex = remember(settings.textScale) {
         TEXT_SCALE_STEPS.indices.minByOrNull { idx ->
@@ -197,14 +192,16 @@ fun MoreScreen(
         ) {
             Spacer(modifier = Modifier.height(2.dp))
 
-            // 1. Appearance Section
+            // 1. Appearance Section (Fixed Switch Clipping via weight(1f))
             SettingsSectionCard(title = "APPEARANCE") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
                             imageVector = if (settings.isDarkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                             contentDescription = null,
@@ -212,7 +209,7 @@ fun MoreScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (settings.isDarkMode) "Dark Mode" else "Light Mode",
                                 fontSize = 14.5.sp,
@@ -220,12 +217,16 @@ fun MoreScreen(
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "Deep Teal Material 3 Expressive palette",
+                                text = "Deep Teal Material 3 palette",
                                 fontSize = 12.sp,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.width(12.dp))
 
                     Switch(
                         checked = settings.isDarkMode,
@@ -245,20 +246,24 @@ fun MoreScreen(
                 val activeStep = TEXT_SCALE_STEPS[sliderIndex.coerceIn(0, TEXT_SCALE_STEPS.lastIndex)]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Subtitle & Input Text Size",
+                        text = "Subtitle & Input Size",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${activeStep.second} (${activeStep.first}x)",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = colors.accentSecondary
+                        color = colors.accentSecondary,
+                        maxLines = 1
                     )
                 }
 
@@ -280,7 +285,6 @@ fun MoreScreen(
                     )
                 )
 
-                // Live Burmese Box-Lock Preview
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -303,163 +307,60 @@ fun MoreScreen(
                 }
             }
 
-            // 3. Smart Suggestions CRUD Section
-            SettingsSectionCard(title = "SMART SUGGESTIONS PRESETS") {
+            // 3. Dedicated Smart Suggestions Manager Navigation Card
+            SettingsSectionCard(title = "SMART SUGGESTIONS DICTIONARY") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
                         .background(colors.bgPrimary)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusPill))
-                        .padding(3.dp)
-                ) {
-                    PresetTabChip(
-                        label = "Context (${contextPresets.size})",
-                        selected = selectedPresetTab == PresetFieldType.CONTEXT,
-                        onClick = { selectedPresetTab = PresetFieldType.CONTEXT },
-                        modifier = Modifier.weight(1f)
-                    )
-                    PresetTabChip(
-                        label = "Tone / Rule (${tonePresets.size})",
-                        selected = selectedPresetTab == PresetFieldType.TONE,
-                        onClick = { selectedPresetTab = PresetFieldType.TONE },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Add New Preset Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .microTapClickable(onClick = onOpenPresetManager)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
-                            .background(colors.bgPrimary)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (newPresetInput.isEmpty()) {
-                            Text(
-                                text = "Add new ${if (selectedPresetTab == PresetFieldType.CONTEXT) "Context" else "Tone / Rule"}...",
-                                fontSize = 13.sp,
-                                color = colors.textSecondary.copy(alpha = 0.65f)
-                            )
-                        }
-                        BasicTextField(
-                            value = newPresetInput,
-                            onValueChange = { newPresetInput = it },
-                            singleLine = true,
-                            textStyle = burmeseTextStyle(13.5f, colors.textPrimary, applyDynamicScale = false),
-                            cursorBrush = SolidColor(colors.accentPrimary),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
-                            .background(colors.accentPrimary)
-                            .microTapClickable {
-                                if (newPresetInput.isNotBlank()) {
-                                    onAddPreset(selectedPresetTab, newPresetInput)
-                                    newPresetInput = ""
-                                }
-                            },
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.accentPrimary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add preset",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = colors.accentSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val activeList = if (selectedPresetTab == PresetFieldType.CONTEXT) contextPresets else tonePresets
-                if (activeList.isEmpty()) {
-                    Text(
-                        text = "No presets yet. Typing new values in Capture Screen will also auto-save them here.",
-                        fontSize = 12.5.sp,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        activeList.forEach { preset ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.bgPrimary)
-                                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = preset.textValue,
-                                        style = burmeseTextStyle(13.5f, colors.textPrimary, applyDynamicScale = false),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Used ${preset.usageFrequency}x",
-                                        fontSize = 11.sp,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .microTapClickable {
-                                            editingPreset = preset
-                                            editPresetDraft = preset.textValue
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "Edit",
-                                        tint = colors.accentSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .microTapClickable { onDeletePreset(preset.presetId) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Delete,
-                                        contentDescription = "Delete",
-                                        tint = colors.error,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Manage Presets",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Context ($contextPresetCount) • Tone / Rule ($tonePresetCount)",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Open Presets",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
-            // 4. Sync & Google Sheets Bridge Section
-            SettingsSectionCard(title = "OFFLINE QUEUE & GOOGLE SHEETS SYNC") {
+            // 4. Sync & Masked Google Sheets Bridge Section
+            SettingsSectionCard(title = "OFFLINE QUEUE & GOOGLE SHEETS") {
                 val syncedCount = queueItems.count { it.syncStatus == SyncStatus.SYNCED }
                 val failedCount = queueItems.count { it.syncStatus == SyncStatus.FAILED }
+                val isConnected = settings.appsScriptUrl.isNotBlank()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -526,67 +427,54 @@ fun MoreScreen(
                     color = colors.borderSubtle
                 )
 
-                Text(
-                    text = "Google Apps Script Web App URL (Optional until ready)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                StyledConfigField(
-                    value = urlInput,
-                    placeholder = "https://script.google.com/macros/s/.../exec",
-                    onValueChange = { urlInput = it }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "API Secret Token (Optional)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                StyledConfigField(
-                    value = secretInput,
-                    placeholder = "Leave blank if Apps Script has no token check",
-                    onValueChange = { secretInput = it }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
+                // Compact, Private Sheet Connection Row (No exposed URL or API Key on screen)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(SubStyleDimens.RadiusButton))
-                        .background(colors.bgElevated)
-                        .border(1.dp, colors.accentPrimary.copy(alpha = 0.6f), RoundedCornerShape(SubStyleDimens.RadiusButton))
-                        .microTapClickable {
-                            onSaveSyncConfig(urlInput, secretInput)
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .background(colors.bgPrimary)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .microTapClickable { showConnectionDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Save,
+                        imageVector = if (isConnected) Icons.Rounded.Link else Icons.Rounded.LinkOff,
                         contentDescription = null,
-                        tint = colors.accentSecondary,
-                        modifier = Modifier.size(17.dp)
+                        tint = if (isConnected) Color(0xFF059669) else colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Save Sheet Connection",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Google Sheet Endpoint",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = if (isConnected) "Connected • Credentials hidden" else "Offline Mode • Tap to configure",
+                            fontSize = 11.5.sp,
+                            color = if (isConnected) Color(0xFF059669) else colors.textSecondary
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+                            .background(colors.bgElevated)
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusPill))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Configure",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentSecondary
+                        )
+                    }
                 }
 
-                // Recent Local Queue Entries (inspect offline captures)
+                // Recent Local Queue Entries
                 if (queueItems.isNotEmpty()) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -626,43 +514,143 @@ fun MoreScreen(
         }
     }
 
-    // Edit Preset Modal Dialog
-    val activeEdit = editingPreset
-    if (activeEdit != null) {
-        AlertDialog(
-            onDismissRequest = { editingPreset = null },
-            containerColor = colors.bgSurface,
-            title = {
-                Text(
-                    text = "Edit Preset",
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                StyledConfigField(
-                    value = editPresetDraft,
-                    placeholder = "Preset text",
-                    onValueChange = { editPresetDraft = it }
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onUpdatePreset(activeEdit, editPresetDraft)
-                        editingPreset = null
-                    }
-                ) {
-                    Text("Save", color = colors.accentSecondary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingPreset = null }) {
-                    Text("Cancel", color = colors.textSecondary)
-                }
+    if (showConnectionDialog) {
+        SheetConnectionDialog(
+            initialUrl = settings.appsScriptUrl,
+            initialSecret = settings.apiSecret,
+            onDismiss = { showConnectionDialog = false },
+            onSave = { url, secret ->
+                onSaveSyncConfig(url, secret)
+                showConnectionDialog = false
             }
         )
     }
+}
+
+@Composable
+private fun SheetConnectionDialog(
+    initialUrl: String,
+    initialSecret: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    val colors = SubStyleTheme.colors
+    var urlDraft by remember { mutableStateOf(initialUrl) }
+    var secretDraft by remember { mutableStateOf(initialSecret) }
+    var showSecret by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.bgSurface,
+        title = {
+            Text(
+                text = "Google Sheet Connection",
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Apps Script Web App URL",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .background(colors.bgPrimary)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    if (urlDraft.isEmpty()) {
+                        Text(
+                            text = "https://script.google.com/macros/s/.../exec",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        singleLine = true,
+                        textStyle = burmeseTextStyle(12.5f, colors.textPrimary, applyDynamicScale = false),
+                        cursorBrush = SolidColor(colors.accentPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Text(
+                    text = "API Secret Token (Optional)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .background(colors.bgPrimary)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (secretDraft.isEmpty()) {
+                            Text(
+                                text = "Optional secret key",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary.copy(alpha = 0.6f)
+                            )
+                        }
+                        BasicTextField(
+                            value = secretDraft,
+                            onValueChange = { secretDraft = it },
+                            singleLine = true,
+                            visualTransformation = if (showSecret) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            textStyle = burmeseTextStyle(12.5f, colors.textPrimary, applyDynamicScale = false),
+                            cursorBrush = SolidColor(colors.accentPrimary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .microTapClickable { showSecret = !showSecret },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (showSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showSecret) "Hide Secret" else "Show Secret",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(urlDraft, secretDraft) }) {
+                Text("Save", color = colors.accentSecondary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = colors.textSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -692,31 +680,6 @@ private fun SettingsSectionCard(
 }
 
 @Composable
-private fun PresetTabChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = SubStyleTheme.colors
-    Box(
-        modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
-            .background(if (selected) colors.accentPrimary else Color.Transparent)
-            .microTapClickable(showRipple = false, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Color.White else colors.textSecondary
-        )
-    }
-}
-
-@Composable
 private fun QueueStatBadge(
     label: String,
     value: String,
@@ -742,41 +705,6 @@ private fun QueueStatBadge(
             text = label,
             fontSize = 11.sp,
             color = colors.textSecondary
-        )
-    }
-}
-
-@Composable
-private fun StyledConfigField(
-    value: String,
-    placeholder: String,
-    onValueChange: (String) -> Unit
-) {
-    val colors = SubStyleTheme.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(SubStyleDimens.RadiusInput))
-            .background(colors.bgPrimary)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(SubStyleDimens.RadiusInput))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                fontSize = 12.5.sp,
-                color = colors.textSecondary.copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = burmeseTextStyle(13f, colors.textPrimary, applyDynamicScale = false),
-            cursorBrush = SolidColor(colors.accentPrimary),
-            modifier = Modifier.fillMaxWidth()
         )
     }
 }
