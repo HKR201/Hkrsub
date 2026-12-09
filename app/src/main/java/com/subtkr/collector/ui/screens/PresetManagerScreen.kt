@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -61,7 +62,8 @@ fun PresetManagerScreen(
     onBack: () -> Unit,
     onAddPreset: (String, String) -> Unit,
     onUpdatePreset: (SuggestionPresetEntity, String) -> Unit,
-    onDeletePreset: (Long) -> Unit
+    onDeletePreset: (Long) -> Unit,
+    onWipeTab: (String) -> Unit
 ) {
     val colors = SubStyleTheme.colors
 
@@ -70,8 +72,11 @@ fun PresetManagerScreen(
     var newPresetInput by remember { mutableStateOf("") }
     var editingPreset by remember { mutableStateOf<SuggestionPresetEntity?>(null) }
     var editDraft by remember { mutableStateOf("") }
+    var showWipeConfirmDialog by remember { mutableStateOf(false) }
 
     val activeSource = if (selectedTab == PresetFieldType.CONTEXT) contextPresets else tonePresets
+    val activeTabLabel = if (selectedTab == PresetFieldType.CONTEXT) "Context" else "Tone / Rule"
+
     val filteredList = remember(activeSource, searchQuery) {
         val q = searchQuery.trim().replace(" ", "").lowercase()
         if (q.isEmpty()) {
@@ -90,7 +95,7 @@ fun PresetManagerScreen(
             .statusBarsPadding()
             .imePadding()
     ) {
-        // Header
+        // Header with Back + One-Tap Tab Wipe Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -114,7 +119,7 @@ fun PresetManagerScreen(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Smart Suggestions",
                     fontSize = 18.sp,
@@ -124,19 +129,48 @@ fun PresetManagerScreen(
                 Text(
                     text = "Manage Context & Tone / Rule dictionary",
                     fontSize = 12.sp,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (activeSource.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.error.copy(alpha = 0.12f))
+                        .border(1.dp, colors.error.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .microTapClickable { showWipeConfirmDialog = true }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = "Wipe tab presets",
+                        tint = colors.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Wipe",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.error
+                    )
+                }
             }
         }
 
-        // Fixed Top Controls: Tabs + Search + Add
+        // Fixed Top Controls: Tabs + Add + Search
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = SubStyleDimens.ScreenHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // [ Context | Tone / Rule ] Tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -159,7 +193,6 @@ fun PresetManagerScreen(
                 )
             }
 
-            // Add New Preset Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -177,7 +210,7 @@ fun PresetManagerScreen(
                 ) {
                     if (newPresetInput.isEmpty()) {
                         Text(
-                            text = "Add new ${if (selectedTab == PresetFieldType.CONTEXT) "Context" else "Tone / Rule"}...",
+                            text = "Add new $activeTabLabel...",
                             fontSize = 13.sp,
                             color = colors.textSecondary.copy(alpha = 0.65f)
                         )
@@ -214,7 +247,6 @@ fun PresetManagerScreen(
                 }
             }
 
-            // Filter / Search Bar (fast lookup when list grows large)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -270,7 +302,6 @@ fun PresetManagerScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Scalable LazyColumn Preset List
         if (filteredList.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -367,6 +398,7 @@ fun PresetManagerScreen(
         }
     }
 
+    // Edit Preset Dialog
     val activeEdit = editingPreset
     if (activeEdit != null) {
         AlertDialog(
@@ -410,6 +442,45 @@ fun PresetManagerScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingPreset = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // Wipe Tab Confirmation Dialog
+    if (showWipeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showWipeConfirmDialog = false },
+            containerColor = colors.bgSurface,
+            title = {
+                Text(
+                    text = "Wipe all $activeTabLabel presets?",
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently delete all ${activeSource.size} saved $activeTabLabel items from this device. Your Google Sheet data will not be affected.",
+                    color = colors.textSecondary,
+                    fontSize = 13.5.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onWipeTab(selectedTab)
+                        searchQuery = ""
+                        showWipeConfirmDialog = false
+                    }
+                ) {
+                    Text("Wipe All", color = colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWipeConfirmDialog = false }) {
                     Text("Cancel", color = colors.textSecondary)
                 }
             }
