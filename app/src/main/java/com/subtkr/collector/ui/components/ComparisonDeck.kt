@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -107,7 +108,7 @@ fun SrtSearchAndNavStrip(
                 ) {
                     runCatching { searchFocusRequester.requestFocus() }
                 }
-                .padding(horizontal = 10.dp),
+                .padding(start = 10.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -157,19 +158,23 @@ fun SrtSearchAndNavStrip(
                 )
             }
             if (searchQuery.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(4.dp))
+                // Crisp Rounded Box Go Button matching Input/Nav geometry
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(SubStyleDimens.RadiusPill))
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(colors.accentPrimary)
                         .microTapClickable {
                             onExecuteSearch()
                             focusManager.clearFocus()
                         }
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Go",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
@@ -434,14 +439,17 @@ private fun SubtitleLockedCard(
                     )
                 }
             } else {
-                Text(
-                    text = bodyText,
-                    style = burmeseTextStyle(
-                        baseSizeSp = 15f,
-                        color = colors.textPrimary,
-                        fontWeight = FontWeight.Normal
+                SelectionContainer {
+                    Text(
+                        text = bodyText,
+                        style = burmeseTextStyle(
+                            baseSizeSp = 15f,
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                )
+                }
             }
         }
     }
@@ -534,13 +542,16 @@ private fun UnifiedComparisonBox(
                 .fillMaxWidth()
                 .verticalScroll(origScroll)
         ) {
-            Text(
-                text = originalLine?.text ?: "No Original SRT loaded",
-                style = burmeseTextStyle(
-                    baseSizeSp = 13.5f,
-                    color = if (originalLine != null) colors.textPrimary else colors.textSecondary
+            SelectionContainer {
+                Text(
+                    text = originalLine?.text ?: "No Original SRT loaded",
+                    style = burmeseTextStyle(
+                        baseSizeSp = 13.5f,
+                        color = if (originalLine != null) colors.textPrimary else colors.textSecondary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
-            )
+            }
         }
 
         HorizontalDivider(
@@ -561,13 +572,16 @@ private fun UnifiedComparisonBox(
                     .fillMaxSize()
                     .verticalScroll(mmScroll)
             ) {
-                Text(
-                    text = mmLine?.text ?: "No MM SRT loaded",
-                    style = burmeseTextStyle(
-                        baseSizeSp = 13.5f,
-                        color = if (mmLine != null) colors.accentSecondary else colors.textSecondary
+                SelectionContainer {
+                    Text(
+                        text = mmLine?.text ?: "No MM SRT loaded",
+                        style = burmeseTextStyle(
+                            baseSizeSp = 13.5f,
+                            color = if (mmLine != null) colors.accentSecondary else colors.textSecondary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                )
+                }
             }
 
             if (mmLine != null) {
