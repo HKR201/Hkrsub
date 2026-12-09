@@ -81,6 +81,7 @@ fun CaptureScreen(
     onCustomStyleChange: (String) -> Unit,
     onContextChange: (String) -> Unit,
     onToneChange: (String) -> Unit,
+    onMovieTitleChange: (String) -> Unit,
     onSubmitClick: () -> Unit,
     onDismissPreSubmit: () -> Unit,
     onTogglePrevLine: (Boolean) -> Unit,
@@ -280,12 +281,14 @@ fun CaptureScreen(
     if (uiState.showPreSubmitSheet) {
         PreSubmitContextSheet(
             isManualMode = uiState.isManualMode,
+            movieTitle = uiState.activeMovieTitle,
             originalPreview = uiState.effectiveOriginalText,
             customStylePreview = uiState.customStyleText.trim(),
             prevOriginalLineText = uiState.prevOriginalLine?.text,
             nextOriginalLineText = uiState.nextOriginalLine?.text,
             includePrevLine = uiState.includePrevLine,
             includeNextLine = uiState.includeNextLine,
+            onMovieTitleChange = onMovieTitleChange,
             onTogglePrevLine = onTogglePrevLine,
             onToggleNextLine = onToggleNextLine,
             onDismiss = onDismissPreSubmit,
