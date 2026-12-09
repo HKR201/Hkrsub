@@ -24,11 +24,12 @@ data class CapturePayload(
     val toneOrRule: String = "",
     val prevOriginalLine: String = "",
     val nextOriginalLine: String = "",
-    val createdAtIso: String = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+    val createdAtIso: String = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+    val movieTitle: String = "",
+    val status: String = ""
 ) {
     /**
-     * Exact column schema for Google Sheets single tab: `Dialogue_Style`
-     * Empty optional fields are intentionally preserved as blank strings.
+     * Exact 12-column schema for Google Sheets `Dialogue_Style` tab (A-L).
      */
     fun toSheetJsonString(): String {
         return JSONObject().apply {
@@ -42,6 +43,8 @@ data class CapturePayload(
             put("Prev_Original_Line", prevOriginalLine.trim())
             put("Next_Original_Line", nextOriginalLine.trim())
             put("Created_At", createdAtIso)
+            put("Movie_Title", movieTitle.trim())
+            put("Status", status.trim())
         }.toString()
     }
 }
@@ -51,6 +54,13 @@ sealed class SyncPushResult {
     data object NotConfigured : SyncPushResult()
     data object Offline : SyncPushResult()
     data class Failure(val reason: String) : SyncPushResult()
+}
+
+sealed class MarkDoneResult {
+    data class Success(val updatedCount: Int) : MarkDoneResult()
+    data object NotConfigured : MarkDoneResult()
+    data object Offline : MarkDoneResult()
+    data class Failure(val reason: String) : MarkDoneResult()
 }
 
 data class SyncBatchSummary(
@@ -64,7 +74,7 @@ class SheetsSyncEngine {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -87,6 +97,7 @@ class SheetsSyncEngine {
 
         runCatching {
             val outgoingJson = JSONObject(payloadJson).apply {
+                put("action", "append")
                 if (apiSecret.isNotBlank()) {
                     put("api_secret", apiSecret.trim())
                 }
@@ -103,7 +114,6 @@ class SheetsSyncEngine {
                     return@runCatching SyncPushResult.Failure("HTTP ${response.code}")
                 }
 
-                // Support standard Apps Script JSON responses: {"status":"ok"} or {"status":"duplicate"}
                 if (bodyText.startsWith("{")) {
                     val parsed = runCatching { JSONObject(bodyText) }.getOrNull()
                     val status = parsed?.optString("status", "ok")?.lowercase().orEmpty()
@@ -116,6 +126,58 @@ class SheetsSyncEngine {
             }
         }.getOrElse { ex ->
             SyncPushResult.Failure(ex.message ?: "Network error")
+        }
+    }
+
+    suspend fun markAllToLearnDone(
+        scriptUrl: String,
+        apiSecret: String,
+        isOnline: Boolean
+    ): MarkDoneResult = withContext(Dispatchers.IO) {
+        if (!isOnline) return@withContext MarkDoneResult.Offline
+
+        val cleanUrl = scriptUrl.trim()
+        if (cleanUrl.isEmpty() || !cleanUrl.startsWith("http")) {
+            return@withContext MarkDoneResult.NotConfigured
+        }
+
+        runCatching {
+            val outgoingJson = JSONObject().apply {
+                put("action", "mark_all_done")
+                if (apiSecret.isNotBlank()) {
+                    put("api_secret", apiSecret.trim())
+                }
+            }.toString()
+
+            val request = Request.Builder()
+                .url(cleanUrl)
+                .post(outgoingJson.toRequestBody(jsonMediaType))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyText = response.body?.string().orEmpty().trim()
+                if (!response.isSuccessful) {
+                    return@runCatching MarkDoneResult.Failure("HTTP ${response.code}")
+                }
+
+                if (!bodyText.startsWith("{")) {
+                    return@runCatching MarkDoneResult.Failure("Unexpected response (Update Code.gs deployment)")
+                }
+
+                val parsed = runCatching { JSONObject(bodyText) }.getOrNull()
+                    ?: return@runCatching MarkDoneResult.Failure("Invalid JSON response")
+
+                val status = parsed.optString("status", "").lowercase()
+                if (status == "error" || status == "unauthorized") {
+                    val msg = parsed.optString("message").ifBlank { status }
+                    return@runCatching MarkDoneResult.Failure(msg)
+                }
+
+                val updatedCount = parsed.optInt("updated_count", 0)
+                MarkDoneResult.Success(updatedCount)
+            }
+        }.getOrElse { ex ->
+            MarkDoneResult.Failure(ex.message ?: "Network error")
         }
     }
 
