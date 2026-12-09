@@ -54,5 +54,6 @@ data class SrtSessionStateEntity(
     val mmFilePath: String = "",
     val mmFileName: String = "",
     val currentOriginalIndex: Int = 0,
-    val mmNudgeOffset: Int = 0
+    val mmNudgeOffset: Int = 0,
+    val movieTitle: String = ""
 )
