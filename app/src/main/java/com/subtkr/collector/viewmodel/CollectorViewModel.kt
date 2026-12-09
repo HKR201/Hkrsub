@@ -15,6 +15,7 @@ import com.subtkr.collector.data.local.SuggestionPresetEntity
 import com.subtkr.collector.data.local.SyncStatus
 import com.subtkr.collector.data.local.ThemeMode
 import com.subtkr.collector.data.sync.CapturePayload
+import com.subtkr.collector.data.sync.MarkDoneResult
 import com.subtkr.collector.data.sync.NetworkMonitor
 import com.subtkr.collector.data.sync.SheetsSyncEngine
 import com.subtkr.collector.data.sync.SyncPushResult
@@ -44,6 +45,8 @@ data class CollectorUiState(
     val mmLines: List<SrtLine> = emptyList(),
     val currentOriginalIndex: Int = 0,
     val mmNudgeOffset: Int = 0,
+    val srtMovieTitle: String = "",
+    val manualMovieTitle: String = "",
     val searchQuery: String = "",
     val manualOriginalText: String = "",
     val customStyleText: String = "",
@@ -53,6 +56,7 @@ data class CollectorUiState(
     val includePrevLine: Boolean = false,
     val includeNextLine: Boolean = false,
     val isSyncing: Boolean = false,
+    val isMarkingDone: Boolean = false,
     val toastMessage: ToastMessage? = null
 ) {
     val currentOriginalLine: SrtLine?
@@ -83,6 +87,9 @@ data class CollectorUiState(
 
     val effectiveOriginalText: String
         get() = if (isManualMode) manualOriginalText.trim() else currentOriginalLine?.text.orEmpty().trim()
+
+    val activeMovieTitle: String
+        get() = if (isManualMode) manualMovieTitle else srtMovieTitle
 
     val currentLineLabel: String
         get() = currentOriginalLine?.let { "#${it.sequenceNumber}" }
@@ -167,6 +174,10 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                 0
             }
 
+            val restoredTitle = saved.movieTitle.ifBlank {
+                extractMovieTitleFromFileName(saved.originalFileName)
+            }
+
             _uiState.update {
                 it.copy(
                     originalFilePath = saved.originalFilePath,
@@ -176,7 +187,8 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                     originalLines = parsedOrig,
                     mmLines = parsedMm,
                     currentOriginalIndex = safeIndex,
-                    mmNudgeOffset = saved.mmNudgeOffset
+                    mmNudgeOffset = saved.mmNudgeOffset,
+                    srtMovieTitle = restoredTitle
                 )
             }
         }
@@ -224,6 +236,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                     showToast("No valid subtitle lines found in Original SRT.", ToastType.WARNING)
                     return@onSuccess
                 }
+                val autoTitle = extractMovieTitleFromFileName(displayName)
                 _uiState.update {
                     it.copy(
                         originalFilePath = path,
@@ -231,6 +244,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                         originalLines = lines,
                         currentOriginalIndex = 0,
                         mmNudgeOffset = 0,
+                        srtMovieTitle = autoTitle,
                         toastMessage = ToastMessage(
                             text = "Loaded Original (${lines.size} lines): $displayName",
                             type = ToastType.SUCCESS
@@ -279,6 +293,15 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
             }.onFailure { ex ->
                 showToast("Failed to load MM SRT: ${ex.message ?: "Unknown error"}", ToastType.ERROR)
             }
+        }
+    }
+
+    fun onMovieTitleChange(value: String) {
+        if (_uiState.value.isManualMode) {
+            _uiState.update { it.copy(manualMovieTitle = value) }
+        } else {
+            _uiState.update { it.copy(srtMovieTitle = value) }
+            persistCurrentSession()
         }
     }
 
@@ -411,6 +434,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
 
         val contextVal = state.contextText.trim()
         val toneVal = state.toneText.trim()
+        val movieTitleVal = state.activeMovieTitle.trim()
 
         val payload = CapturePayload(
             sourceType = sourceType,
@@ -420,7 +444,9 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
             contextSituation = contextVal,
             toneOrRule = toneVal,
             prevOriginalLine = prevOrig,
-            nextOriginalLine = nextOrig
+            nextOriginalLine = nextOrig,
+            movieTitle = movieTitleVal,
+            status = ""
         )
         val payloadJson = payload.toSheetJsonString()
 
@@ -431,6 +457,7 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                 contextText = "",
                 toneText = "",
                 manualOriginalText = if (it.isManualMode) "" else it.manualOriginalText,
+                manualMovieTitle = if (it.isManualMode) "" else it.manualMovieTitle,
                 includePrevLine = false,
                 includeNextLine = false
             )
@@ -556,6 +583,54 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun markAllToLearnDoneInSheet() {
+        if (_uiState.value.isMarkingDone) return
+
+        viewModelScope.launch {
+            val onlineNow = networkMonitor.checkCurrentlyOnline()
+            val cfg = settings.value
+
+            if (!onlineNow) {
+                showToast("Offline — internet required to update Sheet.", ToastType.WARNING)
+                return@launch
+            }
+            if (cfg.appsScriptUrl.isBlank()) {
+                showToast("Configure Google Sheet URL first.", ToastType.WARNING)
+                return@launch
+            }
+
+            _uiState.update { it.copy(isMarkingDone = true) }
+            val result = syncEngine.markAllToLearnDone(
+                scriptUrl = cfg.appsScriptUrl,
+                apiSecret = cfg.apiSecret,
+                isOnline = true
+            )
+            _uiState.update { it.copy(isMarkingDone = false) }
+
+            when (result) {
+                is MarkDoneResult.Success -> {
+                    if (result.updatedCount > 0) {
+                        showToast(
+                            "Marked ${result.updatedCount} row${if (result.updatedCount == 1) "" else "s"} as Done in Sheet.",
+                            ToastType.SUCCESS
+                        )
+                    } else {
+                        showToast("No pending rows in To_Learn.", ToastType.INFO)
+                    }
+                }
+                is MarkDoneResult.Failure -> {
+                    showToast("Mark Done failed: ${result.reason}", ToastType.ERROR)
+                }
+                is MarkDoneResult.Offline -> {
+                    showToast("Offline — internet required to update Sheet.", ToastType.WARNING)
+                }
+                is MarkDoneResult.NotConfigured -> {
+                    showToast("Configure Google Sheet URL first.", ToastType.WARNING)
+                }
+            }
+        }
+    }
+
     // --- More Screen & Preset Manager Actions ---
 
     fun setThemeMode(mode: ThemeMode) {
@@ -598,6 +673,14 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         showToast("Preset deleted.", ToastType.INFO)
     }
 
+    fun wipePresetsByType(fieldType: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            presetDao.deleteAllByType(fieldType)
+        }
+        val label = if (fieldType == PresetFieldType.CONTEXT) "Context" else "Tone / Rule"
+        showToast("Wiped all $label presets.", ToastType.SUCCESS)
+    }
+
     fun deleteQueueItem(entryId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             syncQueueDao.deleteById(entryId)
@@ -622,6 +705,15 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(toastMessage = null) }
     }
 
+    private fun extractMovieTitleFromFileName(displayName: String): String {
+        if (displayName.isBlank()) return ""
+        return displayName
+            .replace(Regex("""\.srt$""", RegexOption.IGNORE_CASE), "")
+            .replace("_", " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
     private fun persistCurrentSession() {
         val s = _uiState.value
         viewModelScope.launch(Dispatchers.IO) {
@@ -633,7 +725,8 @@ class CollectorViewModel(application: Application) : AndroidViewModel(applicatio
                     mmFilePath = s.mmFilePath,
                     mmFileName = s.mmFileName,
                     currentOriginalIndex = s.currentOriginalIndex,
-                    mmNudgeOffset = s.mmNudgeOffset
+                    mmNudgeOffset = s.mmNudgeOffset,
+                    movieTitle = s.srtMovieTitle
                 )
             )
         }
