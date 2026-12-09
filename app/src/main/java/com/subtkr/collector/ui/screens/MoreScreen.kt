@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -86,6 +88,7 @@ fun MoreScreen(
     settings: AppSettings,
     isOnline: Boolean,
     isSyncing: Boolean,
+    isMarkingDone: Boolean,
     pendingCount: Int,
     queueItems: List<LocalSyncQueueEntity>,
     contextPresetCount: Int,
@@ -96,6 +99,7 @@ fun MoreScreen(
     onTextScaleChange: (Float) -> Unit,
     onSaveSyncConfig: (String, String) -> Unit,
     onTriggerSync: () -> Unit,
+    onMarkAllToLearnDone: () -> Unit,
     onDeleteQueueItem: (String) -> Unit,
     onClearSyncedHistory: () -> Unit
 ) {
@@ -103,6 +107,7 @@ fun MoreScreen(
     val scrollState = rememberScrollState()
 
     var showConnectionDialog by remember { mutableStateOf(false) }
+    var showMarkDoneDialog by remember { mutableStateOf(false) }
 
     val initialScaleIndex = remember(settings.textScale) {
         TEXT_SCALE_STEPS.indices.minByOrNull { idx ->
@@ -334,7 +339,7 @@ fun MoreScreen(
                 }
             }
 
-            // 4. Sync & Masked Google Sheets Bridge Section
+            // 4. Sync, Remote To_Learn Done & Masked Google Sheets Bridge Section
             SettingsSectionCard(title = "OFFLINE QUEUE & GOOGLE SHEETS") {
                 val syncedCount = queueItems.count { it.syncStatus == SyncStatus.SYNCED }
                 val failedCount = queueItems.count { it.syncStatus == SyncStatus.FAILED }
@@ -398,6 +403,53 @@ fun MoreScreen(
                             )
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Remote Trigger: Mark all pending To_Learn rows as Done in Google Sheet
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(SubStyleDimens.RadiusButton))
+                        .background(colors.bgElevated)
+                        .border(
+                            width = 1.dp,
+                            color = if (isConnected && isOnline) colors.accentPrimary.copy(alpha = 0.65f) else colors.borderSubtle,
+                            shape = RoundedCornerShape(SubStyleDimens.RadiusButton)
+                        )
+                        .microTapClickable(enabled = !isMarkingDone) {
+                            if (isConnected && isOnline) {
+                                showMarkDoneDialog = true
+                            } else {
+                                onMarkAllToLearnDone()
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isMarkingDone) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentSecondary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = null,
+                            tint = if (isConnected && isOnline) colors.accentSecondary else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isMarkingDone) "Updating Sheet..." else "Mark To_Learn as Done",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isConnected && isOnline) colors.textPrimary else colors.textSecondary
+                    )
                 }
 
                 HorizontalDivider(
@@ -499,6 +551,43 @@ fun MoreScreen(
             onSave = { url, secret ->
                 onSaveSyncConfig(url, secret)
                 showConnectionDialog = false
+            }
+        )
+    }
+
+    if (showMarkDoneDialog) {
+        AlertDialog(
+            onDismissRequest = { showMarkDoneDialog = false },
+            containerColor = colors.bgSurface,
+            title = {
+                Text(
+                    text = "Mark all To_Learn as Done?",
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "This will set Status = Done for all pending rows in Dialogue_Style and clear your To_Learn tab. Use this after Gemini finishes updating your Taste Skill.",
+                    color = colors.textSecondary,
+                    fontSize = 13.5.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMarkDoneDialog = false
+                        onMarkAllToLearnDone()
+                    }
+                ) {
+                    Text("Mark Done", color = colors.accentSecondary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMarkDoneDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
             }
         )
     }
