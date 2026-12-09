@@ -63,6 +63,9 @@ interface SuggestionPresetDao {
     @Query("DELETE FROM suggestion_presets WHERE presetId = :presetId")
     suspend fun deleteById(presetId: Long)
 
+    @Query("DELETE FROM suggestion_presets WHERE fieldType = :fieldType")
+    suspend fun deleteAllByType(fieldType: String)
+
     @Transaction
     suspend fun recordUsageOrCreate(fieldType: String, rawValue: String) {
         val cleaned = rawValue.trim()
