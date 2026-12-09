@@ -109,7 +109,6 @@ private fun SubStyleCollectorRoot(
     var currentRoute by rememberSaveable { mutableStateOf(AppRoute.CAPTURE) }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
-    // Sub-page back navigation
     BackHandler(enabled = currentRoute != AppRoute.CAPTURE) {
         currentRoute = when (currentRoute) {
             AppRoute.PRESET_MANAGER -> AppRoute.MORE
@@ -118,7 +117,6 @@ private fun SubStyleCollectorRoot(
         }
     }
 
-    // Home screen double-back to exit protection (2-second window)
     BackHandler(enabled = currentRoute == AppRoute.CAPTURE) {
         val now = System.currentTimeMillis()
         if (now - lastBackPressTime <= 2_000L) {
@@ -147,11 +145,9 @@ private fun SubStyleCollectorRoot(
                 )
 
                 val transform = if (targetState.depth > initialState.depth) {
-                    // Forward: incoming slides in full-width over outgoing parallax-retreating -25%
                     (slideInHorizontally(slideSpec) { fullWidth -> fullWidth } + fadeIn(fadeSpec)) togetherWith
                         (slideOutHorizontally(slideSpec) { fullWidth -> -(fullWidth * 0.25f).toInt() } + fadeOut(fadeSpec))
                 } else {
-                    // Back: outgoing slides out full-width while underlying glides back from -25%
                     (slideInHorizontally(slideSpec) { fullWidth -> -(fullWidth * 0.25f).toInt() } + fadeIn(fadeSpec)) togetherWith
                         (slideOutHorizontally(slideSpec) { fullWidth -> fullWidth } + fadeOut(fadeSpec))
                 }
@@ -184,6 +180,7 @@ private fun SubStyleCollectorRoot(
                         onCustomStyleChange = viewModel::onCustomStyleChange,
                         onContextChange = viewModel::onContextChange,
                         onToneChange = viewModel::onToneChange,
+                        onMovieTitleChange = viewModel::onMovieTitleChange,
                         onSubmitClick = viewModel::openPreSubmitSheet,
                         onDismissPreSubmit = viewModel::dismissPreSubmitSheet,
                         onTogglePrevLine = viewModel::toggleIncludePrevLine,
@@ -196,6 +193,7 @@ private fun SubStyleCollectorRoot(
                         settings = settings,
                         isOnline = isOnline,
                         isSyncing = uiState.isSyncing,
+                        isMarkingDone = uiState.isMarkingDone,
                         pendingCount = pendingCount,
                         queueItems = queueItems,
                         contextPresetCount = contextPresets.size,
@@ -206,6 +204,7 @@ private fun SubStyleCollectorRoot(
                         onTextScaleChange = viewModel::setTextScale,
                         onSaveSyncConfig = viewModel::saveSyncConfig,
                         onTriggerSync = { viewModel.triggerManualSync(silent = false) },
+                        onMarkAllToLearnDone = viewModel::markAllToLearnDoneInSheet,
                         onDeleteQueueItem = viewModel::deleteQueueItem,
                         onClearSyncedHistory = viewModel::clearSyncedHistory
                     )
@@ -217,7 +216,8 @@ private fun SubStyleCollectorRoot(
                         onBack = { currentRoute = AppRoute.MORE },
                         onAddPreset = viewModel::addPreset,
                         onUpdatePreset = viewModel::updatePreset,
-                        onDeletePreset = viewModel::deletePreset
+                        onDeletePreset = viewModel::deletePreset,
+                        onWipeTab = viewModel::wipePresetsByType
                     )
                 }
             }
